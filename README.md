@@ -1,25 +1,85 @@
 # Inline Profession Guides
 
-A World of Warcraft **Forever** addon that puts profession leveling guides into the game: the profession window
-highlights what to craft next, a panel next to it says how far to go, where to learn missing recipes and what to buy, and vendors, trainers and tooltips mark what the guide still needs.
+A World of Warcraft **Forever** addon that puts profession leveling guides into the game. It shows what to craft next,
+where to learn each recipe, what to buy, and every guide step by step, right next to the profession window.
 
 Covers Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Cooking and First Aid (1-300).
 
-## In game
+**Recipe learned:** what's left to craft, what to craft first, and the shopping list
 
-| Where | What you get |
+![Guide panel with the current recipe learned: crafts left, what to craft first, shopping list](docs/screenshots/panel-learned.jpg)
+
+**Recipe not learned yet:** how to learn it, the nearest trainer and map links
+
+![Guide panel with the current recipe not learned: how to learn it, nearest trainer, map links](docs/screenshots/panel-not-learned.jpg)
+
+## Features
+
+### What to craft next
+
+The guide's current recipe gets a green highlight and an **"N to go"** counter in the profession window. A panel docked
+to the right shows the current step:
+
+- the recipe and how many crafts are left
+- **how to learn it** when it's missing: trainer cost, the nearest trainer or vendor with distance and a `[map]`
+  waypoint, quests, reputation and bind-on-pickup notes
+- routes you can `[switch]` and alternative recipes you can `[use]`; your picks are saved per character
+- a heads-up when you're near your skill cap and which rank to train next
+- the guide's notes for the step
+
+### Shopping list
+
+The panel lists every material for the rest of the current rank, counting your bags and bank. It suggests whether to
+craft intermediates (bolts, bars, ...) from your own materials, buy their materials and craft them, or buy them
+outright, whichever is cheaper. With **Auctionator** it shows prices and an estimated total. One button turns the list
+into an Auctionator shopping list.
+
+![A guide shopping list in Auctionator](docs/screenshots/auctionator.jpg)
+
+### Guide compendium
+
+Every guide in one window, opened from the book tab on the profession window's right side or with `/ipg guides`.
+Steps are grouped into ranks you can fold. Each step shows the recipe, the reagent totals, alternatives and the
+guide's notes. Done steps are dimmed and the current one is highlighted. Use the side tabs to switch professions,
+including ones you haven't learned yet.
+
+![Guide compendium](docs/screenshots/compendium.jpg)
+
+Hover a recipe to see its item, the reagents you have and how to learn it. Hover a rank heading to see every material
+that rank still needs.
+
+| Recipe | Materials of a rank |
 |---|---|
-| Profession window | Green border + "N to go" on the guide's current recipe (target skill - current skill) |
-| Guide panel (right of the window) | Current step, routes (`[switch]`), alternatives (`[use]`), how to learn a missing recipe with `[map]` waypoints, skill-cap hint, guide notes, next step, shopping list with craft-or-buy advice and an Auctionator list button. Headings fold with a click. |
-| Guide compendium (book tab on the window's right side, or `/ipg guides`) | Every guide, step by step, in foldable rank sections: recipes with reagent totals, alternatives (`[use]`), routes (`[switch]`) and guide notes. Done steps are dimmed and the current step shows "N to go". Hover a recipe for how to learn it, a section heading for its materials. |
-| Vendors / trainers | Colored border on guide patterns, materials and recipes (green = now, yellow = later, blue = alternative) |
-| Tooltips | "Guide (Cooking): needed at 50", "Guide: buy 39 more for Tailoring 150-200" |
+| ![Compendium recipe tooltip](docs/screenshots/compendium-recipe.jpg) | ![Compendium materials tooltip](docs/screenshots/compendium-materials.jpg) |
 
-Commands: `/ipg` (status), `/ipg help`, `/ipg guides [profession]`, `/ipg options`, `/ipg reset`, `/ipg dump`, `/ipg test <spellID>`.
-Options: Game Menu > Options > AddOns > Inline Profession Guides.
+### Trainers and vendors
 
-Optional: **Auctionator** (prices, shopping lists), **TomTom** (arrow instead of the Blizzard map pin).
-Open your bank once so the shopping list can count it.
+Recipes and patterns the guide still needs get a colored border: **green** for now, **yellow** for later, **blue** for an
+alternative. Their tooltips say when you'll need them. Materials still on your shopping list are marked too.
+
+| Trainer | Vendor |
+|---|---|
+| ![Trainer with guide recipes marked](docs/screenshots/trainer.jpg) | ![Vendor with a guide recipe marked](docs/screenshots/vendor.jpg) |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/ipg` | Status of your guided professions |
+| `/ipg guides [profession]` | Open the guide compendium, e.g. `/ipg guides tail` |
+| `/ipg options` | Open the options |
+| `/ipg reset` | Forget the routes and alternatives you picked |
+| `/ipg help` | List the commands |
+
+The options live under **Game Menu > Options > AddOns > Inline Profession Guides**. Every feature can be turned off
+there.
+
+## Optional addons
+
+- **Auctionator**: prices, craft-or-buy advice and shopping lists
+- **TomTom**: an arrow instead of the Blizzard map pin for `[map]` waypoints
+
+Open your bank once so the shopping list can count what's in it.
 
 ## Install
 
@@ -30,7 +90,7 @@ Open your bank once so the shopping list can count it.
 
 ## Install (development)
 
-The addon folder is linked into the game, so edits show up after `/reload`:
+Link the addon folder into the game, so edits show up after `/reload`:
 
 ```powershell
 New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\InlineProfessionGuides" -Target "<repo>\InlineProfessionGuides"
