@@ -348,45 +348,68 @@ function Guide.CraftsLeft(target, craft)
     return target.toGo or 0
 end
 
--- recipes of the open profession window by the item they make, for intermediates the guides don't list;
--- built once per profession (dropped when a recipe is learned)
-local openRecipes = {}
-
-local function openProfessionRecipe(item)
-    local profession = Guide.GetOpenProfessionRaw()
-    if not profession or not C_TradeSkillUI.GetAllRecipeIDs or not C_TradeSkillUI.GetRecipeSchematic then return end
-    local map = openRecipes[profession]
-    if not map then
-        map = {}
-        for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs() or {}) do
-            local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
-            local output = schematic and schematic.outputItemID
-            if output and not map[output] then
-                local reagents = {}
-                for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
-                    local reagent = slot.reagents and slot.reagents[1]
-                    if reagent and reagent.itemID and slot.quantityRequired and slot.quantityRequired > 0 then
-                        reagents[reagent.itemID] = slot.quantityRequired
-                    end
-                end
-                if next(reagents) then
-                    map[output] = { spell = id, reagents = reagents, yield = schematic.quantityMin }
-                end
-            end
-        end
-        openRecipes[profession] = map
-    end
-    return map[item]
+--[[ Recipes of every profession the character has, by the item they make, for intermediates the guides
+     don't list (bars from Mining for Blacksmithing and Engineering, ...). Each profession's learned recipes
+     are remembered per character whenever its window is open, so they're known with any other window open.
+     Recipes with a cooldown (transmutes) are left out: they can't make a batch. ]]
+local function hasCooldown(spell)
+    local base = GetSpellBaseCooldown and GetSpellBaseCooldown(spell)
+    return base ~= nil and base > 0
 end
 
-local recipeEvents = CreateFrame("Frame")
-recipeEvents:RegisterEvent("NEW_RECIPE_LEARNED")
-recipeEvents:SetScript("OnEvent", function() wipe(openRecipes) end)
+local function scanOpenProfession()
+    local profession = Guide.GetOpenProfessionRaw()
+    if not profession or not C_TradeSkillUI.GetAllRecipeIDs or not C_TradeSkillUI.GetRecipeSchematic then return end
+    if C_TradeSkillUI.IsTradeSkillLinked and C_TradeSkillUI.IsTradeSkillLinked() then return end -- someone else's
+    local map = {}
+    for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs() or {}) do
+        local info = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(id)
+        local schematic = (not info or info.learned) and C_TradeSkillUI.GetRecipeSchematic(id, false)
+        local output = schematic and schematic.outputItemID
+        if output and not map[output] and not hasCooldown(id) then
+            local reagents = {}
+            for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+                local reagent = slot.reagents and slot.reagents[1]
+                if reagent and reagent.itemID and slot.quantityRequired and slot.quantityRequired > 0 then
+                    reagents[reagent.itemID] = slot.quantityRequired
+                end
+            end
+            if next(reagents) then
+                map[output] = { spell = id, reagents = reagents, yield = schematic.quantityMin }
+            end
+        end
+    end
+    if next(map) then
+        IPG_CharData.recipes = IPG_CharData.recipes or {}
+        IPG_CharData.recipes[profession] = map
+        ns.Refresh() -- estimates and shopping lists can use the new recipes
+    end
+end
 
--- a recipe that makes `item` (bolts, bars, ...): from the guides, else from the open profession window.
+local function knownRecipe(item)
+    for _, map in pairs(IPG_CharData and IPG_CharData.recipes or {}) do
+        if map[item] then return map[item] end
+    end
+end
+
+-- scan shortly after the window's list is ready or a recipe was learned (the events come in bursts)
+local scanPending = false
+local recipeEvents = CreateFrame("Frame")
+recipeEvents:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
+recipeEvents:RegisterEvent("NEW_RECIPE_LEARNED")
+recipeEvents:SetScript("OnEvent", function()
+    if scanPending then return end
+    scanPending = true
+    C_Timer.After(0.5, function()
+        scanPending = false
+        scanOpenProfession()
+    end)
+end)
+
+-- a recipe that makes `item` (bolts, bars, ...): from the guides, else from the character's professions.
 -- Returns { spell, reagents = { item = perCraft }, yield } or nil.
 function Guide.GetIntermediate(item)
-    return Guide.GetRecipeForItem(item) or openProfessionRecipe(item)
+    return Guide.GetRecipeForItem(item) or knownRecipe(item)
 end
 
 -- how a recipe skills up right now: 0 orange, 1 yellow, 2 green, 3 grey, or nil when unknown

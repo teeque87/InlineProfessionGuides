@@ -74,7 +74,9 @@ local function itemLabel(item, size)
 end
 
 local function money(copper)
-    return copper and (GetCoinTextureString or GetMoneyString)(copper) or "?"
+    if not copper then return "?" end
+    if copper >= 10000 then copper = math.floor(copper / 100) * 100 end -- hide copper above 1g
+    return (GetCoinTextureString or GetMoneyString)(copper)
 end
 
 local function shorten(text, max)
@@ -188,9 +190,91 @@ local function reagentTooltip(owner, item, need)
     GameTooltip:Show()
 end
 
--- materials of a rank section; the section in progress counts from the player's skill
-local function materialsTooltip(owner, skillLine, section, collapsed)
+-- estimates (Shopping.EstimateRoute) summed into one: rows per item, total cost, items without a price
+local function sumEstimates(list)
+    local total, byItem = { cost = 0, unpriced = 0, rows = {} }, {}
+    for _, estimate in ipairs(list) do
+        total.cost = total.cost + estimate.cost
+        for _, r in ipairs(estimate.rows) do
+            local row = byItem[r.item]
+            if not row then
+                row = { item = r.item, need = 0, have = 0, made = 0, crafted = 0, buy = 0, unit = r.unit,
+                    source = r.source }
+                byItem[r.item] = row
+                tinsert(total.rows, row)
+            end
+            row.need, row.have, row.buy = row.need + r.need, row.have + r.have, row.buy + r.buy
+            row.crafted, row.made = row.crafted + (r.crafted or 0), row.made + (r.made or 0)
+        end
+    end
+    for _, row in ipairs(total.rows) do
+        if row.buy > 0 and not row.unit then total.unpriced = total.unpriced + 1 end
+    end
+    table.sort(total.rows, function(a, b)
+        local ca, cb = (a.unit or 0) * a.buy, (b.unit or 0) * b.buy
+        if ca ~= cb then return ca > cb end
+        return a.item < b.item
+    end)
+    return total
+end
+
+-- compact amounts for estimates: "444g" from 10g, "7g 19s" from 1g, else silver and copper
+local function coins(copper)
+    if copper >= 100000 then copper = math.floor(copper / 10000 + 0.5) * 10000
+    elseif copper >= 10000 then copper = math.floor(copper / 100 + 0.5) * 100 end
+    return (GetCoinTextureString or GetMoneyString)(copper)
+end
+
+-- short cost for a row: money, "+?" when some items have no price; nil when there are no mats
+local function costText(estimate)
+    if not estimate or #estimate.rows == 0 then return end
+    if estimate.cost == 0 and estimate.unpriced == 0 then return "|cff33ff33" .. L.CMP_HAVE_ALL .. "|r" end
+    if estimate.cost == 0 then return "|cffaaaaaa" .. L.CMP_NO_PRICE .. "|r" end
+    return coins(estimate.cost) .. (estimate.unpriced > 0 and " |cffaaaaaa+?|r" or "")
+end
+
+-- what to buy: item and amount on the left, its cost on the right; owned items greyed out; then the total
+local function costTooltip(owner, title, estimate)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(title)
+    for _, r in ipairs(estimate.rows) do
+        local crafted, made = r.crafted or 0, r.made or 0
+        local notes = {}
+        if made > 0 then tinsert(notes, L.CMP_PART_MADE:format(made)) end
+        if r.have > 0 then tinsert(notes, L.CMP_PART_OWNED:format(r.have)) end
+        if crafted > 0 then tinsert(notes, L.CMP_PART_CRAFT:format(crafted)) end
+        if r.buy == 0 then
+            -- nothing to buy: say where it comes from
+            GameTooltip:AddDoubleLine(itemLabel(r.item), table.concat(notes, ", "), GREY[1], GREY[2], GREY[3],
+                unpack(GREEN))
+        else
+            local left = itemLabel(r.item) .. "  |cffaaaaaa×" .. r.buy
+                .. (#notes > 0 and ("  (" .. table.concat(notes, ", ") .. ")") or "") .. "|r"
+            GameTooltip:AddDoubleLine(left, r.unit and coins(r.unit * r.buy) or "|cffaaaaaa?|r", 1, 1, 1, 1, 1, 1)
+        end
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine(L.CMP_TOTAL, coins(estimate.cost) .. (estimate.unpriced > 0 and " |cffaaaaaa+?|r" or ""),
+        GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+    if estimate.unpriced > 0 then
+        GameTooltip:AddLine(L.CMP_UNPRICED:format(estimate.unpriced), unpack(GREY))
+    end
+    local lastScan = ns.Prices.LastScan()
+    if lastScan and time() - lastScan > 3 * 86400 then
+        GameTooltip:AddLine(L.CMP_OLD_PRICES:format(math.floor((time() - lastScan) / 86400)), unpack(RED))
+    end
+    GameTooltip:Show()
+end
+
+-- materials of a rank section; the section in progress counts from the player's skill. With Auctionator
+-- prices (estimate) it's what's still to buy, priced.
+local function materialsTooltip(owner, skillLine, section, collapsed, estimate)
     local rank = Guide.GetSkill(skillLine)
+    if estimate and #estimate.rows > 0 then
+        local from = (rank and rank > section.from and rank < section.to) and rank or section.from
+        costTooltip(owner, L.CMP_TO_BUY:format(from, section.to), estimate)
+        return
+    end
     local from = (rank and rank > section.from and rank < section.to) and rank or section.from
     local consumed, produced = Guide.PlanRange(skillLine, from, section.to)
     local rows = {}
@@ -348,7 +432,7 @@ local function setCollapsed(skillLine, section, collapsed)
     IPG_Settings.compendiumCollapsed[skillLine][section.name] = collapsed
 end
 
-local function renderHeader(y, skillLine, section, rank)
+local function renderHeader(y, skillLine, section, rank, estimate)
     local done = rank and rank >= section.to
     local collapsed = isCollapsed(skillLine, section, done)
     local block = nextBlock(y, HEADER_HEIGHT)
@@ -362,6 +446,12 @@ local function renderHeader(y, skillLine, section, rank)
     local mats = text(block, LINK:format(L.CMP_MATERIALS), "GameFontHighlightSmall", 0, 0)
     mats:ClearAllPoints()
     mats:SetPoint("RIGHT", block, "TOPRIGHT", -8, -HEADER_HEIGHT / 2)
+    local total = costText(estimate)
+    if total then
+        local cost = text(block, total, "GameFontHighlightSmall", 0, 0)
+        cost:ClearAllPoints()
+        cost:SetPoint("RIGHT", mats, "LEFT", -8, 0)
+    end
     if done then
         local check = icon(block, "Interface\\RaidFrame\\ReadyCheck-Ready", 0, 0, 14)
         check:SetTexCoord(0, 1, 0, 1)
@@ -375,7 +465,7 @@ local function renderHeader(y, skillLine, section, rank)
     block.bg:SetHeight(1)
     block.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.35)
     block.bg:Show()
-    local button = hover(block, toggle, mats, function(self) materialsTooltip(self, skillLine, section, collapsed) end,
+    local button = hover(block, toggle, mats, function(self) materialsTooltip(self, skillLine, section, collapsed, estimate) end,
         function()
             setCollapsed(skillLine, section, not collapsed)
             Compendium.Render()
@@ -409,7 +499,17 @@ local function sortedReagents(craft)
     return list
 end
 
-local function renderStep(y, skillLine, step, rank)
+-- a cost right-aligned on the line at h; hovering it shows the breakdown
+local function addCost(block, h, height, estimate, title)
+    local str = costText(estimate)
+    if not str then return end
+    local cost = text(block, str, "GameFontHighlightSmall", 0, 0)
+    cost:ClearAllPoints()
+    cost:SetPoint("RIGHT", block, "TOPRIGHT", -10, -(h + height / 2))
+    hover(block, cost, cost, function(self) costTooltip(self, title, estimate) end)
+end
+
+local function renderStep(y, skillLine, step, rank, estimates)
     local target = Guide.PickFor(skillLine, step)
     if not target then return 0 end
     local block = nextBlock(y)
@@ -424,7 +524,7 @@ local function renderStep(y, skillLine, step, rank)
         h = h + 14
     end
 
-    for _, range in ipairs(Guide.CraftRanges(target.option, step)) do
+    for rangeIndex, range in ipairs(Guide.CraftRanges(target.option, step)) do
         local craft = range.craft
         local known = Guide.IsKnown(craft.spell)
         local source = ns.Sources[craft.spell]
@@ -447,6 +547,11 @@ local function renderStep(y, skillLine, step, rank)
         end
         h = h + ICON + 3
 
+        -- the step's cost on its first reagent line
+        if rangeIndex == 1 and estimates then
+            addCost(block, h, REAGENT_ICON, estimates[target.option],
+                L.CMP_TO_BUY:format(math.max(rank or step.from, step.from), step.to))
+        end
         -- reagents for all crafts of this line, icon + amount, hover for the item
         local x = CONTENT_X + ICON + 6
         for _, reagent in ipairs(sortedReagents(craft)) do
@@ -455,7 +560,7 @@ local function renderStep(y, skillLine, step, rank)
             local amount = text(block, need, "GameFontHighlightSmall", x + REAGENT_ICON + 3, h + 1)
             hover(block, rtex, amount, function(self) reagentTooltip(self, reagent.item, need) end)
             x = x + REAGENT_ICON + 3 + amount:GetStringWidth() + 12
-            if x > width - 60 then -- wrap long reagent lists
+            if x > width - 120 then -- wrap long reagent lists, clear of the cost on the right
                 x = CONTENT_X + ICON + 6
                 h = h + REAGENT_ICON + 3
             end
@@ -498,10 +603,14 @@ local function renderStep(y, skillLine, step, rank)
                 if craft.from or craft.to then label = label .. (" (%d-%d)"):format(range.from, range.to) end
                 if i == 1 and option.label then label = label .. " - " .. option.label end
                 if Guide.IsKnown(craft.spell) then label = label .. "  |cff33ff33" .. L.KNOWN .. "|r" end
-                local name = text(block, label, "GameFontHighlightSmall", 0, 0, width - CONTENT_X - 110, GREY)
+                local name = text(block, label, "GameFontHighlightSmall", 0, 0, width - CONTENT_X - 180, GREY)
                 name:ClearAllPoints()
                 name:SetPoint("LEFT", tex, "RIGHT", 4, 0)
                 hover(block, tex, name, function(self) recipeTooltip(self, craft, skillLine, step, option) end)
+                if i == 1 and estimates then
+                    addCost(block, h, REAGENT_ICON, estimates[option],
+                        L.CMP_TO_BUY_WITH:format(Guide.SpellName(craft.spell)))
+                end
                 if i == 1 then
                     link(block, name, L.CMP_USE, function()
                         Guide.SetPreferred(skillLine, step, index)
@@ -587,20 +696,41 @@ function Compendium.Render()
     updateSideTabs()
 
     local rank = Guide.GetSkill(skillLine)
+    -- costs are extra: if pricing fails, the guide still shows (the error is printed once)
+    local estimates
+    if ns.Prices.Available() then
+        local ok, result = pcall(ns.Shopping.EstimateRoute, skillLine)
+        if ok then
+            estimates = result
+        elseif not Compendium.estimateError then
+            Compendium.estimateError = true
+            ns.Print(L.CMP_ESTIMATE_ERROR, tostring(result))
+        end
+    end
 
     blocksUsed = 0
     local scrollWidth = scroll:GetWidth()
     content:SetWidth(scrollWidth > 100 and scrollWidth or WIDTH - 50)
     local y, currentY = 0, nil
     for _, section in ipairs(sections(skillLine)) do
-        local h, collapsed = renderHeader(y, skillLine, section, rank)
+        local sectionEstimate
+        if estimates then
+            local list = {}
+            for _, step in ipairs(section.steps) do
+                local byOption = estimates[step]
+                local target = byOption and Guide.PickFor(skillLine, step)
+                if target and byOption[target.option] then tinsert(list, byOption[target.option]) end
+            end
+            if #list > 0 then sectionEstimate = sumEstimates(list) end
+        end
+        local h, collapsed = renderHeader(y, skillLine, section, rank, sectionEstimate)
         y = y + h
         if not collapsed then
             local group
             for _, step in ipairs(section.steps) do
                 if step.group and step.group ~= group then y = y + renderRoute(y, skillLine, step.group) end
                 group = step.group
-                local stepHeight, isCurrent = renderStep(y, skillLine, step, rank)
+                local stepHeight, isCurrent = renderStep(y, skillLine, step, rank, estimates and estimates[step])
                 if isCurrent then currentY = y end
                 y = y + stepHeight
             end

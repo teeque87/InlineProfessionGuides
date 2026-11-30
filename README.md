@@ -45,12 +45,20 @@ including ones you haven't learned yet.
 
 ![Guide compendium](docs/screenshots/compendium.jpg)
 
-Hover a recipe to see its item, the reagents you have and how to learn it. Hover a rank heading to see every material
-that rank still needs.
+Hover a recipe to see its item, the reagents you have and how to learn it.
 
-| Recipe | Materials of a rank |
+<img src="docs/screenshots/compendium-recipe.jpg" alt="Compendium recipe tooltip" width="301">
+
+#### Cost estimates
+
+With **Auctionator**, every step, alternative and rank shows what it still costs: the mats you have to buy at AH and
+vendor prices. Mats in your bags and bank count as free and are used up step by step along your route. Intermediates
+like bolts are crafted from your own raw mats first when you know the recipe, and items an earlier step makes feed
+the later ones. Hover a cost or a rank's `[materials]` for the breakdown per item.
+
+| A rank (`[materials]`) | A step |
 |---|---|
-| ![Compendium recipe tooltip](docs/screenshots/compendium-recipe.jpg) | ![Compendium materials tooltip](docs/screenshots/compendium-materials.jpg) |
+| ![What a rank still needs to buy, per item](docs/screenshots/compendium-materials.jpg) | ![What a step still needs to buy, per item](docs/screenshots/compendium-step-cost.jpg) |
 
 ### Trainers and vendors
 
@@ -79,7 +87,8 @@ there.
 - **Auctionator**: prices, craft-or-buy advice and shopping lists
 - **TomTom**: an arrow instead of the Blizzard map pin for `[map]` waypoints
 
-Open your bank once so the shopping list can count what's in it.
+Open your bank once so the shopping list can count what's in it. Open each of your profession windows once too (Mining
+via Smelting), so intermediates like bars can be crafted from your own mats in the shopping list and cost estimates.
 
 ## Install
 
