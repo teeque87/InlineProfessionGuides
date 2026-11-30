@@ -62,6 +62,14 @@ SlashCmdList.INLINEPROFESSIONGUIDES = function(msg)
     if command == "help" or command == "?" then
         for _, line in ipairs(L.HELP) do ns.Print(line) end
         return
+    elseif command == "guides" or command == "guide" or command == "compendium" then
+        local skillLine = arg and ns.Compendium.Find(arg)
+        if arg and arg ~= "" and not skillLine then
+            ns.Print(L.CMP_UNKNOWN_PROFESSION:format(arg))
+            return
+        end
+        ns.Compendium.Toggle(skillLine)
+        return
     elseif command == "options" or command == "config" then
         ns.OpenOptions()
         return

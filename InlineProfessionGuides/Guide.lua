@@ -220,6 +220,21 @@ function Guide.GetTarget(skillLine)
     return step and pick(step, rank, skillLine)
 end
 
+-- the smart pick for any step of the route (done, current or later), at the player's skill clamped into
+-- the step; without the profession it's the guide's main option (or the saved choice)
+function Guide.PickFor(skillLine, step)
+    local rank = Guide.GetSkill(skillLine) or step.from
+    return pick(step, math.min(math.max(rank, step.from), step.to - 1), skillLine)
+end
+
+-- each craft of an option with its skill range: { { craft, from, to }, ... }
+Guide.CraftRanges = craftRanges
+
+-- the steps of the route the player follows: own faction, chosen route per group
+function Guide.RouteSteps(skillLine)
+    return routeSteps(skillLine)
+end
+
 local function remainingSteps(skillLine, rank)
     local list = {}
     for _, step in ipairs(routeSteps(skillLine)) do
@@ -273,11 +288,9 @@ end
      the current step only counts the crafts still left.
      Returns consumed (itemID -> amount used by the planned crafts), produced (itemID -> amount the planned
      crafts make, e.g. bolts), rank, untilSkill. ]]
-function Guide.GetBracketPlan(skillLine)
-    local rank = Guide.GetSkill(skillLine)
-    local current = rank and Guide.GetStep(skillLine, rank)
-    if not current then return {}, {}, rank end
-    local untilSkill = bracketEnd(skillLine, current.bracket)
+-- consumed / produced (itemID -> amount) by the planned crafts from fromSkill until untilSkill
+function Guide.PlanRange(skillLine, fromSkill, untilSkill)
+    local rank = fromSkill
     local consumed, produced = {}, {}
     for _, step in ipairs(remainingSteps(skillLine, rank)) do
         if step.from >= untilSkill then break end
@@ -299,6 +312,15 @@ function Guide.GetBracketPlan(skillLine)
             end
         end
     end
+    return consumed, produced
+end
+
+function Guide.GetBracketPlan(skillLine)
+    local rank = Guide.GetSkill(skillLine)
+    local current = rank and Guide.GetStep(skillLine, rank)
+    if not current then return {}, {}, rank end
+    local untilSkill = bracketEnd(skillLine, current.bracket)
+    local consumed, produced = Guide.PlanRange(skillLine, rank, untilSkill)
     return consumed, produced, rank, untilSkill
 end
 

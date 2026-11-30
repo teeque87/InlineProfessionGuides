@@ -98,6 +98,7 @@ L.OPT_HINT = "Routes and alternatives you pick in the panel are saved per charac
 L.CHOICES_RESET = "route and recipe choices reset"
 L.HELP = {
     "/ipg - status of your guided professions",
+    "/ipg guides [profession] - open the guide compendium",
     "/ipg options - open the options",
     "/ipg reset - forget the routes and alternatives you picked",
     "/ipg dump - write debug info to the saved variables (then /reload)",
@@ -135,3 +136,28 @@ L.ALTERNATIVES = "Alternatives"
 L.NOTES = "Guide notes"
 L.GUIDE_DONE = "Guide complete - you reached 300!"
 L.NO_STEP = "No guide step for skill %d."
+
+-- guide compendium
+L.CMP_TAB = "Guide Compendium"
+L.CMP_TITLE = "%s - Guide Compendium"
+L.CMP_MATERIALS = "[materials]"
+L.CMP_MATERIALS_HEADER = "Materials %d-%d"
+L.CMP_FROM_SKILL = "From your current skill"
+L.CMP_NO_MATERIALS = "No materials needed."
+L.CMP_MATERIALS_HINT = "Owned / needed, bags and bank. Follows your route and recipe choices."
+L.CMP_REAGENTS = "Reagents for %d crafts"
+L.CMP_HAVE_NEED = "Owned / needed"
+L.CMP_KNOWN = "You know this recipe."
+L.CMP_OR = "or"
+L.CMP_USE = "use"
+L.CMP_AUTO = "auto"
+L.CMP_SWITCH = "switch"
+L.CMP_UNKNOWN_PROFESSION = "no guide for '%s'"
+L.PROFESSION_171 = "Alchemy"
+L.PROFESSION_164 = "Blacksmithing"
+L.PROFESSION_333 = "Enchanting"
+L.PROFESSION_202 = "Engineering"
+L.PROFESSION_165 = "Leatherworking"
+L.PROFESSION_197 = "Tailoring"
+L.PROFESSION_185 = "Cooking"
+L.PROFESSION_129 = "First Aid"

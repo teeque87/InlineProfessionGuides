@@ -11,10 +11,11 @@ Covers Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailorin
 |---|---|
 | Profession window | Green border + "N to go" on the guide's current recipe (target skill - current skill) |
 | Guide panel (right of the window) | Current step, routes (`[switch]`), alternatives (`[use]`), how to learn a missing recipe with `[map]` waypoints, skill-cap hint, guide notes, next step, shopping list with craft-or-buy advice and an Auctionator list button. Headings fold with a click. |
+| Guide compendium (book tab on the window's right side, or `/ipg guides`) | Every guide, step by step, in foldable rank sections: recipes with reagent totals, alternatives (`[use]`), routes (`[switch]`) and guide notes. Done steps are dimmed and the current step shows "N to go". Hover a recipe for how to learn it, a section heading for its materials. |
 | Vendors / trainers | Colored border on guide patterns, materials and recipes (green = now, yellow = later, blue = alternative) |
 | Tooltips | "Guide (Cooking): needed at 50", "Guide: buy 39 more for Tailoring 150-200" |
 
-Commands: `/ipg` (status), `/ipg help`, `/ipg options`, `/ipg reset`, `/ipg dump`, `/ipg test <spellID>`.
+Commands: `/ipg` (status), `/ipg help`, `/ipg guides [profession]`, `/ipg options`, `/ipg reset`, `/ipg dump`, `/ipg test <spellID>`.
 Options: Game Menu > Options > AddOns > Inline Profession Guides.
 
 Optional: **Auctionator** (prices, shopping lists), **TomTom** (arrow instead of the Blizzard map pin).

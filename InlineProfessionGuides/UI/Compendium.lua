@@ -1,0 +1,789 @@
+local _, ns = ...
+local L = ns.L
+local Guide = ns.Guide
+
+--[[ Guide compendium: a movable window with every profession guide, step by step, grouped into foldable
+     rank sections (Apprentice, Journeyman, ...). It follows the player's route like the panel does: own
+     faction, the chosen route per group, the smart pick per step (alternatives below, click [use] to pick
+     one). Done steps are dimmed, the current one is marked with "N to go". Hovering a recipe shows its item
+     and how to learn it, hovering a section heading the materials for that section.
+     Opened by a side tab on the profession window (above WhatsTraining's tab) or /ipg guides. ]]
+
+local WIDTH, HEIGHT = 580, 640
+local RANGE_X, CONTENT_X, ICON, REAGENT_ICON = 10, 74, 18, 14
+local HEADER_HEIGHT = 26
+
+-- primary crafts, then secondary skills; the player's own come first
+local ORDER = { 171, 164, 333, 202, 165, 197, 185, 129 }
+local FALLBACK_ICONS = {
+    [171] = "Interface\\Icons\\Trade_Alchemy",
+    [164] = "Interface\\Icons\\Trade_BlackSmithing",
+    [333] = "Interface\\Icons\\Trade_Engraving",
+    [202] = "Interface\\Icons\\Trade_Engineering",
+    [165] = "Interface\\Icons\\Trade_LeatherWorking",
+    [197] = "Interface\\Icons\\Trade_Tailoring",
+    [185] = "Interface\\Icons\\INV_Misc_Food_15",
+    [129] = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",
+}
+local LINK = "|cff66aaff%s|r"
+local GREY, GOLD, GREEN, RED = { 0.7, 0.7, 0.7 }, { 1, 0.82, 0 }, { 0.2, 1, 0.2 }, { 1, 0.35, 0.35 }
+
+local Compendium = {}
+ns.Compendium = Compendium
+
+local frame, scroll, content, sideTabs
+local selected
+local blocks, blocksUsed = {}, 0
+local expandedNotes = setmetatable({}, { __mode = "k" }) -- step table -> true, this session
+local scrollToCurrent
+
+local function hasTemplate(name)
+    return C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo(name) ~= nil
+end
+
+local function professionName(skillLine)
+    local name = Guide.GetName(skillLine)
+    if name == tostring(skillLine) then name = L["PROFESSION_" .. skillLine] end
+    return name
+end
+
+local function professionIcon(skillLine)
+    local texture = C_TradeSkillUI.GetTradeSkillTexture and C_TradeSkillUI.GetTradeSkillTexture(skillLine)
+    return texture or FALLBACK_ICONS[skillLine] or 134400
+end
+
+-- guides in display order, the player's professions first
+local function professions()
+    local mine, others = {}, {}
+    for _, skillLine in ipairs(ORDER) do
+        if ns.Guides[skillLine] then tinsert(Guide.GetSkill(skillLine) and mine or others, skillLine) end
+    end
+    for skillLine in pairs(ns.Guides) do
+        if not tContains(ORDER, skillLine) then tinsert(Guide.GetSkill(skillLine) and mine or others, skillLine) end
+    end
+    for _, skillLine in ipairs(others) do tinsert(mine, skillLine) end
+    return mine
+end
+
+local function itemLabel(item, size)
+    local name = C_Item.GetItemNameByID(item)
+    if not name then C_Item.RequestLoadItemDataByID(item) end -- GET_ITEM_INFO_RECEIVED refreshes
+    local texture = C_Item.GetItemIconByID(item)
+    size = size or 14
+    return (texture and ("|T" .. texture .. ":" .. size .. ":" .. size .. "|t ") or "") .. (name or ("item " .. item))
+end
+
+local function money(copper)
+    return copper and (GetCoinTextureString or GetMoneyString)(copper) or "?"
+end
+
+local function shorten(text, max)
+    if #text <= max then return text end
+    return text:sub(1, max - 3) .. "..."
+end
+
+---------------------------------------------------------------------------------------------------------
+-- tooltips
+
+local function addSourceLines(tooltip, spell, skillLine, step, option)
+    local U = ns.PanelUtil
+    local source = ns.Sources[spell]
+    tooltip:AddLine(" ")
+    tooltip:AddLine(L.HOW_TO_LEARN, unpack(GOLD))
+    if not source or not source.source then
+        tooltip:AddLine(L.SOURCE_UNKNOWN, unpack(GREY))
+        return
+    end
+    local rank = Guide.GetSkill(skillLine)
+    if source.skill then
+        tooltip:AddLine(L.NEEDS_SKILL:format(source.skill), unpack((rank and rank >= source.skill) and GREY or RED))
+    end
+    local function npcLines(entries, shown)
+        for i = 1, math.min(shown, #entries) do
+            local entry = entries[i]
+            tooltip:AddLine("  " .. entry.text, unpack(i == 1 and entry.distance and GREEN or GREY))
+        end
+        if #entries > shown then tooltip:AddLine("  " .. L.LIST_MORE:format(#entries - shown), unpack(GREY)) end
+    end
+    for _, kind in ipairs(source.source) do
+        if kind == "trainer" then
+            tooltip:AddLine(L.SOURCE_TRAINER:format(money(source.cost)), 1, 1, 1)
+            npcLines(U.byDistance((U.trainersFor(ns.Guides[skillLine], step.bracket))), 3)
+        elseif kind == "vendor" then
+            tooltip:AddLine(L.SOURCE_VENDOR, 1, 1, 1)
+            local vendors = {}
+            for _, vendor in ipairs(source.vendors or {}) do
+                local where = U.areaName(vendor)
+                tinsert(vendors, {
+                    text = (vendor.name or ("NPC " .. vendor.npc)) .. (where and (" - " .. where) or ""),
+                    faction = vendor.faction,
+                    npcs = vendor.x and { { name = vendor.name, area = vendor.area, x = vendor.x, y = vendor.y } },
+                })
+            end
+            npcLines(U.byDistance(vendors), 4)
+        elseif kind == "quest" then
+            for _, quest in ipairs(source.quests or {}) do
+                if U.forFaction(quest) then
+                    local where = U.areaName(quest)
+                    tooltip:AddLine(L.SOURCE_QUEST:format(quest.name or ("#" .. quest.id), quest.level or "?")
+                        .. (where and (" - " .. where) or ""), 1, 1, 1, true)
+                end
+            end
+        elseif kind == "drop" then
+            tooltip:AddLine(L.SOURCE_DROP, 1, 1, 1)
+        else
+            tooltip:AddLine(kind, 1, 1, 1)
+        end
+    end
+    local listsNpcs = (source.vendors and #source.vendors > 0) or tContains(source.source, "trainer")
+    if option and option.sourceText and not listsNpcs then
+        tooltip:AddLine(shorten(option.sourceText, 90), GREY[1], GREY[2], GREY[3], true)
+    end
+    if source.reputation then
+        local factionID, standing = source.reputation[1], source.reputation[2]
+        local data = C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(factionID)
+        tooltip:AddLine(L.REQUIRES_REP:format(data and data.name or ("#" .. factionID),
+            _G["FACTION_STANDING_LABEL" .. standing] or standing), unpack(RED))
+    end
+    if source.bound then tooltip:AddLine(L.BIND_ON_PICKUP, GREY[1], GREY[2], GREY[3], true) end
+    if source.faction and source.faction ~= UnitFactionGroup("player") then
+        tooltip:AddLine(L.OTHER_FACTION, unpack(RED))
+    end
+end
+
+local function recipeTooltip(owner, craft, skillLine, step, option)
+    local spell = craft.spell
+    local source = ns.Sources[spell]
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if source and source.creates then
+        GameTooltip:SetItemByID(source.creates)
+    else
+        GameTooltip:SetSpellByID(spell)
+    end
+    if craft.reagents and next(craft.reagents) then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.CMP_REAGENTS:format(craft.count), unpack(GOLD))
+        for item, per in pairs(craft.reagents) do
+            local need, have = per * craft.count, ns.Inventory.Have(item)
+            GameTooltip:AddDoubleLine(itemLabel(item), have .. "/" .. need, 1, 1, 1,
+                unpack(have >= need and GREEN or { 1, 1, 1 }))
+        end
+    end
+    if Guide.IsKnown(spell) then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.CMP_KNOWN, unpack(GREEN))
+    else
+        addSourceLines(GameTooltip, spell, skillLine, step, option)
+    end
+    GameTooltip:Show()
+end
+
+local function reagentTooltip(owner, item, need)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetItemByID(item)
+    local have = ns.Inventory.Have(item)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine(L.CMP_HAVE_NEED, have .. "/" .. need, GOLD[1], GOLD[2], GOLD[3],
+        unpack(have >= need and GREEN or { 1, 1, 1 }))
+    GameTooltip:Show()
+end
+
+-- materials of a rank section; the section in progress counts from the player's skill
+local function materialsTooltip(owner, skillLine, section, collapsed)
+    local rank = Guide.GetSkill(skillLine)
+    local from = (rank and rank > section.from and rank < section.to) and rank or section.from
+    local consumed, produced = Guide.PlanRange(skillLine, from, section.to)
+    local rows = {}
+    for item, amount in pairs(consumed) do
+        local need = amount - (produced[item] or 0) -- intermediates the section crafts itself
+        if need > 0 then tinsert(rows, { item = item, need = need }) end
+    end
+    table.sort(rows, function(a, b)
+        if a.need ~= b.need then return a.need > b.need end
+        return a.item < b.item
+    end)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L.CMP_MATERIALS_HEADER:format(from, section.to))
+    if from ~= section.from then GameTooltip:AddLine(L.CMP_FROM_SKILL, unpack(GREY)) end
+    for _, r in ipairs(rows) do
+        local have = ns.Inventory.Have(r.item)
+        GameTooltip:AddDoubleLine(itemLabel(r.item), have .. "/" .. r.need, 1, 1, 1,
+            unpack(have >= r.need and GREEN or { 1, 1, 1 }))
+    end
+    if #rows == 0 then GameTooltip:AddLine(L.CMP_NO_MATERIALS, unpack(GREY)) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(L.CMP_MATERIALS_HINT, GREY[1], GREY[2], GREY[3], true)
+    GameTooltip:AddLine(collapsed and L.SECTION_EXPAND or L.SECTION_COLLAPSE, GREY[1], GREY[2], GREY[3], true)
+    GameTooltip:Show()
+end
+
+---------------------------------------------------------------------------------------------------------
+-- blocks: one frame per heading / route line / step, holding pooled font strings, icons and hover buttons
+
+local function newBlock()
+    local block = CreateFrame("Frame", nil, content)
+    block.bg = block:CreateTexture(nil, "BACKGROUND")
+    block.bg:SetAllPoints()
+    block.texts, block.icons, block.buttons = {}, {}, {}
+    return block
+end
+
+local function resetBlock(block)
+    block.nTexts, block.nIcons, block.nButtons = 0, 0, 0
+    for _, list in ipairs({ block.texts, block.icons, block.buttons }) do
+        for _, region in ipairs(list) do region:Hide() end
+    end
+    block.bg:Hide()
+    block.bg:ClearAllPoints()
+    block.bg:SetAllPoints()
+    block.bg:SetVertexColor(1, 1, 1, 1)
+    block.bg:SetDesaturated(false)
+    block.bg:SetBlendMode("BLEND")
+    block:SetAlpha(1)
+end
+
+local function nextBlock(y, height)
+    blocksUsed = blocksUsed + 1
+    local block = blocks[blocksUsed] or newBlock()
+    blocks[blocksUsed] = block
+    resetBlock(block)
+    block:ClearAllPoints()
+    block:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+    block:SetWidth(content:GetWidth())
+    block:SetHeight(height or 1)
+    block:Show()
+    return block
+end
+
+-- font string at x, y (from the block's top left); width caps it (truncated, or wrapped with wrap)
+local function text(block, str, font, x, y, width, color, wrap)
+    block.nTexts = block.nTexts + 1
+    local fs = block.texts[block.nTexts]
+    if not fs then
+        fs = block:CreateFontString(nil, "OVERLAY")
+        fs:SetJustifyH("LEFT")
+        block.texts[block.nTexts] = fs
+    end
+    fs:SetFontObject(font)
+    fs:SetTextColor(unpack(color or { _G[font]:GetTextColor() }))
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", block, "TOPLEFT", x, -y)
+    fs:SetWordWrap(wrap and true or false)
+    fs:SetWidth(width or 0)
+    fs:SetText(str)
+    if width and not wrap and fs:GetUnboundedStringWidth() < width then fs:SetWidth(0) end
+    fs:Show()
+    return fs
+end
+
+local function icon(block, texture, x, y, size)
+    block.nIcons = block.nIcons + 1
+    local tex = block.icons[block.nIcons]
+    if not tex then
+        tex = block:CreateTexture(nil, "ARTWORK")
+        block.icons[block.nIcons] = tex
+    end
+    tex:SetTexture(texture or 134400)
+    tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    tex:SetAlpha(1)
+    tex:SetSize(size, size)
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", block, "TOPLEFT", x, -y)
+    tex:Show()
+    return tex
+end
+
+-- invisible button from `first`'s top left to `last`'s bottom right; onEnter shows a tooltip
+local function hover(block, first, last, onEnter, onClick, highlight)
+    block.nButtons = block.nButtons + 1
+    local button = block.buttons[block.nButtons]
+    if not button then
+        button = CreateFrame("Button", nil, block)
+        button.highlight = button:CreateTexture(nil, "HIGHLIGHT")
+        button.highlight:SetAllPoints()
+        button.highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        button.highlight:SetBlendMode("ADD")
+        button:SetScript("OnEnter", function(self) if self.onEnter then self.onEnter(self) end end)
+        button:SetScript("OnLeave", GameTooltip_Hide)
+        button:SetScript("OnClick", function(self) if self.onClick then self.onClick(self) end end)
+        block.buttons[block.nButtons] = button
+    end
+    button.onEnter, button.onClick = onEnter, onClick
+    button.highlight:SetShown(highlight and true or false)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT", first, "TOPLEFT", -2, 1)
+    button:SetPoint("BOTTOMRIGHT", last or first, "BOTTOMRIGHT", 2, -1)
+    button:SetFrameLevel(block:GetFrameLevel() + 2)
+    button:Show()
+    return button
+end
+
+-- a "[label]" link right of `anchor`
+local function link(block, anchor, label, onClick, title, hint)
+    local fs = text(block, LINK:format("[" .. label .. "]"), "GameFontHighlightSmall", 0, 0)
+    fs:ClearAllPoints()
+    fs:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
+    hover(block, fs, fs, function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(title)
+        if hint then GameTooltip:AddLine(hint, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end, onClick, true)
+    return fs
+end
+
+---------------------------------------------------------------------------------------------------------
+-- rendering
+
+local function isCollapsed(skillLine, section, done)
+    local saved = IPG_Settings.compendiumCollapsed and IPG_Settings.compendiumCollapsed[skillLine]
+    local value = saved and saved[section.name]
+    if value == nil then return done end -- finished sections start folded
+    return value
+end
+
+local function setCollapsed(skillLine, section, collapsed)
+    IPG_Settings.compendiumCollapsed = IPG_Settings.compendiumCollapsed or {}
+    IPG_Settings.compendiumCollapsed[skillLine] = IPG_Settings.compendiumCollapsed[skillLine] or {}
+    IPG_Settings.compendiumCollapsed[skillLine][section.name] = collapsed
+end
+
+local function renderHeader(y, skillLine, section, rank)
+    local done = rank and rank >= section.to
+    local collapsed = isCollapsed(skillLine, section, done)
+    local block = nextBlock(y, HEADER_HEIGHT)
+    local toggle = icon(block, collapsed and "Interface\\Buttons\\UI-PlusButton-Up"
+        or "Interface\\Buttons\\UI-MinusButton-Up", 4, 5, 16)
+    toggle:SetTexCoord(0, 1, 0, 1)
+    local name = text(block, section.name, "GameFontNormalLarge", 24, 5)
+    local range = text(block, section.from .. "-" .. section.to, "GameFontHighlight", 0, 0, nil, GREY)
+    range:ClearAllPoints()
+    range:SetPoint("BOTTOMLEFT", name, "BOTTOMRIGHT", 8, 1)
+    local mats = text(block, LINK:format(L.CMP_MATERIALS), "GameFontHighlightSmall", 0, 0)
+    mats:ClearAllPoints()
+    mats:SetPoint("RIGHT", block, "TOPRIGHT", -8, -HEADER_HEIGHT / 2)
+    if done then
+        local check = icon(block, "Interface\\RaidFrame\\ReadyCheck-Ready", 0, 0, 14)
+        check:SetTexCoord(0, 1, 0, 1)
+        check:ClearAllPoints()
+        check:SetPoint("LEFT", range, "RIGHT", 6, 0)
+    end
+    -- divider under the heading
+    block.bg:ClearAllPoints()
+    block.bg:SetPoint("BOTTOMLEFT", 4, 0)
+    block.bg:SetPoint("BOTTOMRIGHT", -4, 0)
+    block.bg:SetHeight(1)
+    block.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.35)
+    block.bg:Show()
+    local button = hover(block, toggle, mats, function(self) materialsTooltip(self, skillLine, section, collapsed) end,
+        function()
+            setCollapsed(skillLine, section, not collapsed)
+            Compendium.Render()
+        end, true)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT", block, "TOPLEFT", 2, -2)
+    button:SetPoint("BOTTOMRIGHT", block, "BOTTOMRIGHT", -2, 2)
+    return HEADER_HEIGHT + 4, collapsed
+end
+
+local function renderRoute(y, skillLine, group)
+    local block = nextBlock(y)
+    local tracks = Guide.GetTracks(skillLine, group)
+    local track, chosen = Guide.GetTrack(skillLine, group)
+    local line = text(block, L.ROUTE:format(track, chosen and "" or L.ROUTE_AUTO), "GameFontNormalSmall",
+        RANGE_X, 4)
+    if #tracks > 1 then
+        link(block, line, L.CMP_SWITCH, function()
+            Guide.CycleTrack(skillLine, group)
+            ns.Refresh()
+        end, L.ROUTE_TITLE, L.ROUTE_HINT:format(table.concat(tracks, ", ")))
+    end
+    block:SetHeight(20)
+    return 20
+end
+
+local function sortedReagents(craft)
+    local list = {}
+    for item, per in pairs(craft.reagents or {}) do tinsert(list, { item = item, per = per }) end
+    table.sort(list, function(a, b) return a.item < b.item end)
+    return list
+end
+
+local function renderStep(y, skillLine, step, rank)
+    local target = Guide.PickFor(skillLine, step)
+    if not target then return 0 end
+    local block = nextBlock(y)
+    local width = block:GetWidth()
+    local done = rank and rank >= step.to
+    local current = rank and rank >= step.from and rank < step.to
+    local h = 6
+
+    text(block, step.from .. "-" .. step.to, "GameFontNormal", RANGE_X, h + 3)
+    if target.option.label then
+        text(block, target.option.label, "GameFontNormalSmall", CONTENT_X, h, width - CONTENT_X - 8)
+        h = h + 14
+    end
+
+    for _, range in ipairs(Guide.CraftRanges(target.option, step)) do
+        local craft = range.craft
+        local known = Guide.IsKnown(craft.spell)
+        local source = ns.Sources[craft.spell]
+        local texture = source and source.creates and C_Item.GetItemIconByID(source.creates)
+            or C_Spell.GetSpellTexture(craft.spell)
+        local tex = icon(block, texture, CONTENT_X, h, ICON)
+        local label = Guide.SpellName(craft.spell) .. "  |cffaaaaaa×" .. craft.count .. "|r"
+        if craft.from or craft.to then label = label .. ("  |cffaaaaaa(%d-%d)|r"):format(range.from, range.to) end
+        if rank and not done and not known then
+            label = label .. "  |cffff5555" .. L.NOT_LEARNED_SHORT .. "|r"
+        end
+        local name = text(block, label, "GameFontHighlight", CONTENT_X + ICON + 6, h + 3,
+            width - CONTENT_X - ICON - 6 - 76)
+        hover(block, tex, name, function(self) recipeTooltip(self, craft, skillLine, step, target.option) end)
+        -- "N to go" on the craft the player is making now
+        if current and craft == target.crafts[1] then
+            local toGo = text(block, L.TO_GO:format(target.toGo), "GameFontNormalSmall", 0, 0, nil, GREEN)
+            toGo:ClearAllPoints()
+            toGo:SetPoint("RIGHT", block, "TOPRIGHT", -10, -(h + ICON / 2))
+        end
+        h = h + ICON + 3
+
+        -- reagents for all crafts of this line, icon + amount, hover for the item
+        local x = CONTENT_X + ICON + 6
+        for _, reagent in ipairs(sortedReagents(craft)) do
+            local need = reagent.per * craft.count
+            local rtex = icon(block, C_Item.GetItemIconByID(reagent.item), x, h, REAGENT_ICON)
+            local amount = text(block, need, "GameFontHighlightSmall", x + REAGENT_ICON + 3, h + 1)
+            hover(block, rtex, amount, function(self) reagentTooltip(self, reagent.item, need) end)
+            x = x + REAGENT_ICON + 3 + amount:GetStringWidth() + 12
+            if x > width - 60 then -- wrap long reagent lists
+                x = CONTENT_X + ICON + 6
+                h = h + REAGENT_ICON + 3
+            end
+        end
+        if craft.reagents and next(craft.reagents) and x > CONTENT_X + ICON + 6 then h = h + REAGENT_ICON + 4 end
+    end
+
+    if target.option.together then
+        text(block, L.MAKE_ALL, "GameFontHighlightSmall", CONTENT_X, h, nil, GREY)
+        h = h + 14
+    end
+    if rank and not target.isMain and not target.preferred then
+        text(block, L.USING_ALTERNATIVE, "GameFontHighlightSmall", CONTENT_X, h, nil, GREY)
+        h = h + 14
+    end
+    if target.preferred then
+        local line = text(block, L.YOUR_CHOICE_TITLE, "GameFontHighlightSmall", CONTENT_X, h, nil, GREY)
+        link(block, line, L.CMP_AUTO, function()
+            Guide.SetPreferred(skillLine, step, nil)
+            ns.Refresh()
+        end, L.YOUR_CHOICE_TITLE, L.YOUR_CHOICE_HINT)
+        h = h + 14
+    end
+
+    -- alternatives, dimmed: "or <recipe> ×N (range)  [use]"
+    for index, option in ipairs(Guide.GetOptions(step)) do
+        if option ~= target.option then
+            h = h + 2
+            for i, range in ipairs(Guide.CraftRanges(option, step)) do
+                local craft = range.craft
+                local source = ns.Sources[craft.spell]
+                local texture = source and source.creates and C_Item.GetItemIconByID(source.creates)
+                    or C_Spell.GetSpellTexture(craft.spell)
+                local prefix = i == 1 and (L.CMP_OR .. " ") or ""
+                local lead = text(block, prefix, "GameFontHighlightSmall", CONTENT_X, h + 1, nil, GREY)
+                local tex = icon(block, texture, CONTENT_X + (i == 1 and lead:GetStringWidth() + 4 or 16), h,
+                    REAGENT_ICON)
+                tex:SetAlpha(0.8)
+                local label = Guide.SpellName(craft.spell) .. "  ×" .. craft.count
+                if craft.from or craft.to then label = label .. (" (%d-%d)"):format(range.from, range.to) end
+                if i == 1 and option.label then label = label .. " - " .. option.label end
+                if Guide.IsKnown(craft.spell) then label = label .. "  |cff33ff33" .. L.KNOWN .. "|r" end
+                local name = text(block, label, "GameFontHighlightSmall", 0, 0, width - CONTENT_X - 110, GREY)
+                name:ClearAllPoints()
+                name:SetPoint("LEFT", tex, "RIGHT", 4, 0)
+                hover(block, tex, name, function(self) recipeTooltip(self, craft, skillLine, step, option) end)
+                if i == 1 then
+                    link(block, name, L.CMP_USE, function()
+                        Guide.SetPreferred(skillLine, step, index)
+                        ns.Refresh()
+                    end, Guide.SpellName(craft.spell), L.USE_HINT)
+                end
+                h = h + REAGENT_ICON + 3
+            end
+        end
+    end
+
+    -- guide notes fold out under the step
+    if step.notes and #step.notes > 0 then
+        local open = expandedNotes[step]
+        local line = text(block, L.NOTES, "GameFontNormalSmall", CONTENT_X, h + 2)
+        link(block, line, open and "-" or "+", function()
+            expandedNotes[step] = not open or nil
+            Compendium.Render()
+        end, L.NOTES, open and L.SECTION_COLLAPSE or L.SECTION_EXPAND)
+        h = h + 16
+        if open then
+            for _, note in ipairs(step.notes) do
+                local fs = text(block, note, "GameFontHighlightSmall", CONTENT_X + 8, h, width - CONTENT_X - 24,
+                    GREY, true)
+                h = h + fs:GetStringHeight() + 3
+            end
+        end
+    end
+    h = h + 6
+    block:SetHeight(h)
+
+    if current then
+        -- Blizzard's list highlight, desaturated and tinted green like the recipe row mark
+        block.bg:ClearAllPoints()
+        block.bg:SetAllPoints()
+        block.bg:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        block.bg:SetDesaturated(true)
+        block.bg:SetBlendMode("ADD")
+        block.bg:SetVertexColor(0.1, 0.9, 0.1, 0.35)
+        block.bg:Show()
+    elseif done then
+        block:SetAlpha(0.5)
+    end
+    return h, current
+end
+
+local function sections(skillLine)
+    local list = {}
+    for _, step in ipairs(Guide.RouteSteps(skillLine)) do
+        local last = list[#list]
+        if not last or last.name ~= step.bracket then
+            last = { name = step.bracket or "?", from = step.from, to = step.to, steps = {} }
+            tinsert(list, last)
+        end
+        last.to = math.max(last.to, step.to)
+        tinsert(last.steps, step)
+    end
+    return list
+end
+
+local function updateSideTabs()
+    for _, tab in ipairs(sideTabs) do tab:Hide() end
+    for i, skillLine in ipairs(professions()) do
+        local tab = sideTabs[i]
+        if tab then
+            tab.skillLine = skillLine
+            tab.Icon:SetTexture(professionIcon(skillLine))
+            local rank, maxRank = Guide.GetSkill(skillLine)
+            tab.tooltipText = professionName(skillLine) .. (rank and (" " .. rank .. "/" .. maxRank) or "")
+            tab:SetChecked(skillLine == selected)
+            tab.Icon:SetDesaturated(rank == nil)
+            tab:Show()
+        end
+    end
+end
+
+function Compendium.Render()
+    if not frame or not frame:IsShown() or not selected then return end
+    local skillLine = selected
+    local name = professionName(skillLine)
+    if frame.SetTitle then frame:SetTitle(L.CMP_TITLE:format(name)) end
+    if frame.SetPortraitToAsset then frame:SetPortraitToAsset(professionIcon(skillLine)) end
+    updateSideTabs()
+
+    local rank = Guide.GetSkill(skillLine)
+
+    blocksUsed = 0
+    local scrollWidth = scroll:GetWidth()
+    content:SetWidth(scrollWidth > 100 and scrollWidth or WIDTH - 50)
+    local y, currentY = 0, nil
+    for _, section in ipairs(sections(skillLine)) do
+        local h, collapsed = renderHeader(y, skillLine, section, rank)
+        y = y + h
+        if not collapsed then
+            local group
+            for _, step in ipairs(section.steps) do
+                if step.group and step.group ~= group then y = y + renderRoute(y, skillLine, step.group) end
+                group = step.group
+                local stepHeight, isCurrent = renderStep(y, skillLine, step, rank)
+                if isCurrent then currentY = y end
+                y = y + stepHeight
+            end
+        end
+        y = y + 6
+    end
+    for i = blocksUsed + 1, #blocks do blocks[i]:Hide() end
+    content:SetHeight(math.max(y, 1))
+
+    if scrollToCurrent then
+        scrollToCurrent = false
+        local offset = currentY and math.max(0, currentY - 40) or 0
+        RunNextFrame(function() scroll:SetVerticalScroll(math.min(offset, scroll:GetVerticalScrollRange())) end)
+    end
+end
+
+---------------------------------------------------------------------------------------------------------
+-- window
+
+local function savePosition()
+    local point, _, relativePoint, x, y = frame:GetPoint(1)
+    IPG_Settings.compendiumPoint = { point, relativePoint, x, y }
+end
+
+local function create()
+    local template = hasTemplate("ButtonFrameTemplate") and "ButtonFrameTemplate" or "BasicFrameTemplateWithInset"
+    frame = CreateFrame("Frame", "InlineProfessionGuidesCompendium", UIParent, template)
+    frame:SetSize(WIDTH, HEIGHT)
+    frame:SetToplevel(true)
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        savePosition()
+    end)
+    local saved = IPG_Settings.compendiumPoint
+    if saved then
+        frame:SetPoint(saved[1], UIParent, saved[2], saved[3], saved[4])
+    else
+        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    end
+    if ButtonFrameTemplate_HideButtonBar and template == "ButtonFrameTemplate" then
+        ButtonFrameTemplate_HideButtonBar(frame)
+    end
+    tinsert(UISpecialFrames, frame:GetName()) -- Escape closes it
+    frame:Hide()
+
+    local inset = frame.Inset or frame
+    local scrollTemplate = hasTemplate("ScrollFrameTemplate") and "ScrollFrameTemplate" or "UIPanelScrollFrameTemplate"
+    scroll = CreateFrame("ScrollFrame", "$parentScroll", frame, scrollTemplate)
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -24, 4)
+    content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(WIDTH - 50, 1)
+    scroll:SetScrollChild(content)
+
+    -- profession side tabs, the profession window's own style
+    sideTabs = {}
+    if hasTemplate("LargeSideTabButtonTemplate") then
+        for i = 1, #ORDER + 4 do
+            local tab = CreateFrame("Frame", nil, frame, "LargeSideTabButtonTemplate")
+            tab:EnableMouse(true)
+            tab:SetChecked(false)
+            if i == 1 then
+                tab:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -36)
+            else
+                tab:SetPoint("TOPLEFT", sideTabs[i - 1], "BOTTOMLEFT", 0, -3)
+            end
+            tab:SetCustomOnMouseUpHandler(function(self, button, upInside)
+                if button == "LeftButton" and upInside and self.skillLine then Compendium.Show(self.skillLine) end
+            end)
+            tab:Hide()
+            sideTabs[i] = tab
+        end
+    end
+
+    frame:HookScript("OnShow", function()
+        PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
+        if Compendium.tab then Compendium.tab:SetChecked(true) end
+    end)
+    frame:HookScript("OnHide", function()
+        PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
+        if Compendium.tab then Compendium.tab:SetChecked(false) end
+    end)
+    ns.OnRefresh(Compendium.Render)
+end
+
+-- the open profession, else the last one shown, else the first the player has
+local function defaultProfession()
+    local open = ProfessionsFrame and ProfessionsFrame:IsShown() and Guide.GetOpenProfession()
+    if open then return open end
+    local last = IPG_CharData.compendiumProfession
+    if last and ns.Guides[last] then return last end
+    return professions()[1]
+end
+
+function Compendium.Show(skillLine)
+    if not frame then create() end
+    skillLine = skillLine or defaultProfession()
+    if not skillLine or not ns.Guides[skillLine] then return end
+    if skillLine ~= selected or not frame:IsShown() then scrollToCurrent = true end
+    selected = skillLine
+    IPG_CharData.compendiumProfession = skillLine
+    frame:Show()
+    frame:Raise()
+    Compendium.Render()
+end
+
+function Compendium.Toggle(skillLine)
+    skillLine = skillLine or defaultProfession()
+    if frame and frame:IsShown() and (skillLine == nil or skillLine == selected) then
+        frame:Hide()
+    else
+        Compendium.Show(skillLine)
+    end
+end
+
+-- name of a profession (any case, prefix ok) -> skill line, for /ipg guides <name>
+function Compendium.Find(query)
+    query = query and strtrim(query):lower()
+    if not query or query == "" then return end
+    for _, skillLine in ipairs(professions()) do
+        if professionName(skillLine):lower():sub(1, #query) == query then return skillLine end
+    end
+end
+
+---------------------------------------------------------------------------------------------------------
+-- side tab on the profession window, stacked right above WhatsTraining's tab when that sits on the right
+
+local function nativeGap(book)
+    local tabs = book.rightProfessionTabs
+    local a, b = tabs and tabs[1], tabs and tabs[2]
+    if a and b and a:IsShown() and b:IsShown() and a:GetBottom() and b:GetTop() then
+        local gap = a:GetBottom() - b:GetTop()
+        if gap >= 0 and gap < 20 then return gap end
+    end
+    return 2
+end
+
+local function attachTab()
+    local book = ProfessionsFrame
+    if not book or not hasTemplate("LargeSideTabButtonTemplate") then return end
+    local tab = CreateFrame("Frame", "InlineProfessionGuidesCompendiumTab", book, "LargeSideTabButtonTemplate")
+    Compendium.tab = tab
+    tab:EnableMouse(true)
+    tab:SetChecked(false)
+    tab.Icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    tab.tooltipText = L.CMP_TAB
+    tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
+        if button == "LeftButton" and upInside then Compendium.Toggle(Guide.GetOpenProfession()) end
+    end)
+
+    local hooked
+    local function position()
+        local wt = _G.WhatsTrainingCraftingTab
+        if wt and not hooked then
+            hooked = true
+            local function later() RunNextFrame(position) end
+            wt:HookScript("OnShow", later)
+            wt:HookScript("OnHide", later)
+            hooksecurefunc(wt, "SetPoint", later)
+        end
+        tab:ClearAllPoints()
+        if wt and wt:IsShown() then
+            local point, relativeTo, relativePoint = wt:GetPoint(1)
+            if point == "BOTTOMLEFT" and relativeTo == book and relativePoint == "BOTTOMRIGHT" then
+                tab:SetPoint("BOTTOMLEFT", wt, "TOPLEFT", 0, nativeGap(book))
+                tab:SetFrameLevel(wt:GetFrameLevel())
+                return
+            end
+        end
+        -- WhatsTraining's usual spot when it's missing, hidden or moved to the top / bottom
+        tab:SetPoint("BOTTOMLEFT", book, "BOTTOMRIGHT", 0, 10)
+    end
+    position()
+    book:HookScript("OnShow", function()
+        RunNextFrame(position)
+        if frame then tab:SetChecked(frame:IsShown()) end
+    end)
+    EventRegistry:RegisterCallback("ProfessionsFrame.Show", function() RunNextFrame(position) end, tab)
+end
+
+EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", attachTab)

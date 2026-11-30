@@ -149,6 +149,10 @@ local function byDistance(list)
     return result
 end
 
+-- shared with the compendium's recipe tooltips
+ns.PanelUtil = { forFaction = forFaction, areaName = areaName, trainersFor = trainersFor, byDistance = byDistance,
+    icon = icon }
+
 -- lists opened with "+N more" this session, by key
 local expandedLists = {}
 local LIST_SHOWN = 4 -- besides the nearest

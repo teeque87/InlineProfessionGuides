@@ -29,6 +29,7 @@ Shopping.lua
 UI\Mark.lua
 UI\RecipeHighlight.lua
 UI\GuidePanel.lua
+UI\Compendium.lua
 UI\Tooltip.lua
 UI\MerchantHighlight.lua
 UI\TrainerHighlight.lua
