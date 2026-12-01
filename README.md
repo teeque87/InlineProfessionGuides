@@ -40,10 +40,12 @@ into an Auctionator shopping list.
 ### Guide compendium
 
 Every guide in one window, opened from the book tab on the profession window's right side or with `/ipg guides`. Steps
-are grouped into ranks you can fold, each starting with the nearest trainer for that rank and a `[map]` waypoint. Each
-step shows the recipe, the reagent totals, alternatives and the guide's notes. Done steps are dimmed and the current
-one is highlighted. Use the side tabs to switch between your professions; the last tab lists the guides for the ones
-you haven't learned yet.
+are grouped into ranks you can fold, each starting with the nearest trainer for that rank and a `[map]` waypoint; the
+trainer turns green when you can learn the rank there now. Each step shows the recipe, the reagent totals,
+alternatives and the guide's notes. Done steps are dimmed and the current one is highlighted.
+
+The side tabs switch between your professions. Guides for professions you haven't learned are in the last tab,
+**Other guides**: pick one from its menu and it gets a tab of its own while it's open.
 
 ![Guide compendium](docs/screenshots/compendium.jpg)
 
@@ -53,11 +55,15 @@ Hover a recipe to see its item, the reagents you have and how to learn it.
 
 #### Gathering professions
 
-Mining, Herbalism and Skinning have their own compendium tabs. On top, every ore, herb or leather with the skill it
-needs, greyed out until you can gather it; hover one to see where the guide gathers it. Below, the guide's ranges in
-foldable rank sections with their trainer, like the crafting guides. Each range shows what to gather, the zones for
-your faction (hover a zone for the guide's tips) and the guide's notes. Mining also shows the optional smelting route
-to 175. At the trainer, the next rank and the smelting spells you still need get the same border as guide recipes.
+Mining, Herbalism and Skinning have their own tabs:
+
+- **Ores, Herbs or Leather** on top: every resource with the skill it needs, greyed out until you can gather it. Hover
+  one to see where the guide gathers it.
+- **Rank sections** like the crafting guides, each with its trainer. Every range lists what to gather and the zones for
+  your faction; hover a zone for the guide's tips there.
+- **Smelting route** (Mining): the guide's optional way to 175 with bought ore, folded by default.
+
+At the trainer, the next rank and the smelting spells you still need get the same border as guide recipes.
 
 #### Cost estimates
 
