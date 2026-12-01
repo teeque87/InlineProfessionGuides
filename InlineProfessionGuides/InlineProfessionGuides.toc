@@ -20,8 +20,12 @@ Data\Engineering.lua
 Data\FirstAid.lua
 Data\Leatherworking.lua
 Data\Tailoring.lua
+Data\Mining.lua
+Data\Herbalism.lua
+Data\Skinning.lua
 
 Guide.lua
+Gathering.lua
 Inventory.lua
 Waypoint.lua
 Integrations\Auctionator.lua

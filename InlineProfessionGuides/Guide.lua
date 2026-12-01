@@ -263,6 +263,7 @@ function Guide.GetNeededRecipes()
             end
         end
     end
+    if ns.GatheringGuide then ns.GatheringGuide.AddNeeded(needed) end
     return needed
 end
 

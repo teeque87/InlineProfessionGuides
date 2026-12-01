@@ -3,6 +3,7 @@ local L = ns.L
 
 ns.Guides = ns.Guides or {}
 ns.Sources = ns.Sources or {}
+ns.Gathering = ns.Gathering or {}
 
 function ns.Print(...)
     print("|cff33ff99IPG|r:", ...)
@@ -122,7 +123,7 @@ SlashCmdList.INLINEPROFESSIONGUIDES = function(msg)
     end
     local needed = {}
     for spell, info in pairs(ns.Guide.GetNeededRecipes()) do
-        if not info.alt then tinsert(needed, { at = info.at, text = ns.Guide.SpellName(spell) .. " @" .. info.at }) end
+        if not info.alt and not info.gathering then tinsert(needed, { at = info.at, text = ns.Guide.SpellName(spell) .. " @" .. info.at }) end
     end
     table.sort(needed, function(a, b) return a.at < b.at end)
     local first = {}

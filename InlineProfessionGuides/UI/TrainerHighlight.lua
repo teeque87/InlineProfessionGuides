@@ -2,7 +2,8 @@ local _, ns = ...
 local Mark = ns.Mark
 local Guide = ns.Guide
 
--- At a trainer: marks guide recipes you still need to learn ("now" / "at 170" / "alt").
+-- At a trainer: marks guide recipes you still need to learn ("now" / "at 170" / "alt"), and the next rank of
+-- a gathering profession.
 -- Rows are matched by service index when the row data exposes one, else by the recipe name shown in the row.
 
 local needed, byName, scrollBox = {}, {}, nil
@@ -32,8 +33,9 @@ local function spellOf(index)
             if source.creates == id and needed[spell] then return spell end
         end
     end
-    local name = GetTrainerServiceInfo(index)
-    return name and byName[name]
+    local name, subText = GetTrainerServiceInfo(index)
+    if not name or (issecretvalue and issecretvalue(name)) then return end
+    return byName[name] or ns.GatheringGuide.MatchRankService(needed, name, subText)
 end
 ns.TrainerSpellOf = spellOf -- for the trainer tooltip
 
@@ -64,7 +66,7 @@ end
 local function refresh()
     if not (ClassTrainerFrame and ClassTrainerFrame:IsShown() and scrollBox) then return end
     needed, byName = Guide.GetNeededRecipes(), {}
-    for spell in pairs(needed) do byName[Guide.SpellName(spell)] = spell end
+    for spell, info in pairs(needed) do byName[info.label or Guide.SpellName(spell)] = spell end
     scrollBox:ForEachFrame(function(row) decorate(row, row:GetElementData()) end)
 end
 
