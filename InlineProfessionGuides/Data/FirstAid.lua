@@ -2,7 +2,7 @@
 local _, ns = ...
 ns.Guides = ns.Guides or {}
 ns.Guides[129] = {
-    built = "2026-11-25",
+    built = "2026-12-05",
     steps = {
         { -- 1-75 [Healing Potions]
             from = 1, to = 75, bracket = "Apprentice",
@@ -151,10 +151,19 @@ ns.Guides[129] = {
             { text = "Dun Morogh: Thamner Pol in the Thunderbrew Distillery in Kharanos", faction = "Alliance", npcs = { { name = "Thamner Pol", map = 1426, x = 47.2, y = 52.5 } } },
             { text = "Teldrassil: Byancie in Dolanaar, in the building north of the inn", faction = "Alliance", npcs = { { name = "Byancie", map = 1438, x = 55.3, y = 56.8 } } },
         },
+        Expert = {
+            { text = "Deneb Walker - Arathi Highlands", faction = "Alliance", kind = "book", npcs = { { name = "Deneb Walker", map = 1417, x = 27.1, y = 58.8 } } },
+            { text = "Balai Lok'Wein - Dustwallow Marsh", faction = "Horde", kind = "book", npcs = { { name = "Balai Lok'Wein", map = 1445, x = 36.5, y = 30.4 } } },
+        },
+        Artisan = {
+            { text = "Doctor Gregory Victor - Arathi Highlands", faction = "Horde", kind = "quest", npcs = { { name = "Doctor Gregory Victor", map = 1417, x = 73.4, y = 36.8 } } },
+            { text = "Doctor Gustaf VanHowzen - Dustwallow Marsh", faction = "Alliance", kind = "quest", npcs = { { name = "Doctor Gustaf VanHowzen", map = 1445, x = 67.8, y = 49.0 } } },
+        },
     },
     rankNotes = {
         Journeyman = "To train past 75, visit your trainer and learn Journeyman First Aid.",
         Expert = "To train past 150, buy the Expert First Aid - Under Wraps book from Deneb Walker (Alliance) in Arathi Highlands or Balai Lok'Wein (Horde) in Dustwallow Marsh.",
+        Artisan = "You can train First Aid past 225 by completing the Triage quest. It requires First Aid 225 and level 35, even though the quest itself is level 45.",
     },
 }
 

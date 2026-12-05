@@ -944,8 +944,9 @@ local function renderRange(y, skillLine, range, skill, requirement)
 end
 
 -- a rank section's trainer, nearest first, with a map link; while you still need the rank, the tooltip says
--- from which skill. Used by both layouts: `list` is the guide's trainer entries for the rank.
-local function renderTrainer(y, skillLine, rankName, list, skill)
+-- from which skill. Used by both layouts: `list` is the guide's trainer entries for the rank. For a rank that
+-- comes from a book or a quest (`kind`), it names that NPC instead and the tooltip adds the guide's `note`.
+local function renderTrainer(y, skillLine, rankName, list, skill, kind, note)
     local entries = ns.PanelUtil.byDistance(list or {})
     local nearest = entries[1]
     if not nearest then return 0 end
@@ -953,7 +954,8 @@ local function renderTrainer(y, skillLine, rankName, list, skill)
     local needed = rank and not ns.GatheringGuide.IsLearned(skillLine, rank)
     local ready = needed and (rank.learnAt == 0 or (skill and skill >= rank.learnAt))
     local block = nextBlock(y)
-    local learn = text(block, L.GATHER_TRAINER, "GameFontNormalSmall", CONTENT_X, 4)
+    local learn = text(block, kind == "book" and L.RANK_BOOK or kind == "quest" and L.RANK_QUEST or L.GATHER_TRAINER,
+        "GameFontNormalSmall", CONTENT_X, 4)
     -- green like the tooltip's line when you can learn the rank there now
     local who = text(block, trainerLabel(nearest) .. (nearest.distance and
         ("  |cffaaaaaa" .. L.GATHER_YARDS:format(nearest.distance) .. "|r") or ""), "GameFontHighlightSmall", 0, 0,
@@ -961,7 +963,13 @@ local function renderTrainer(y, skillLine, rankName, list, skill)
     who:ClearAllPoints()
     who:SetPoint("LEFT", learn, "RIGHT", 6, 0)
     hover(block, who, who, function(self)
-        trainersTooltip(self, L.GATHER_TRAINERS:format(rankName, professionName(skillLine)), entries)
+        local title = kind == "book" and L.RANK_BOOKS or kind == "quest" and L.RANK_QUESTS or L.GATHER_TRAINERS
+        trainersTooltip(self, title:format(rankName, professionName(skillLine)), entries)
+        if note then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(note, GREY[1], GREY[2], GREY[3], true)
+            GameTooltip:Show()
+        end
         if needed then
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine(rank.learnAt > 0 and L.GATHER_LEARN_AT:format(rank.name, rank.learnAt)
@@ -1112,8 +1120,10 @@ function renderCrafting(skillLine)
         local h, collapsed = renderHeader(y, skillLine, section, rank, sectionEstimate)
         y = y + h
         if not collapsed then
-            y = y + renderTrainer(y, skillLine, section.name,
-                (ns.PanelUtil.trainersFor(ns.Guides[skillLine], section.name)), rank)
+            local guide = ns.Guides[skillLine]
+            local npcs, _, kind = ns.PanelUtil.rankSourcesFor(guide, section.name)
+            y = y + renderTrainer(y, skillLine, section.name, npcs, rank, kind,
+                kind and guide.rankNotes and guide.rankNotes[section.name])
             local group
             for _, step in ipairs(section.steps) do
                 if step.group and step.group ~= group then y = y + renderRoute(y, skillLine, step.group) end

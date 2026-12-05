@@ -115,14 +115,32 @@ local function capInfo(skillLine)
     if bracket then return rank, maxRank, bracket end
 end
 
--- trainers for a rank. Guides list no Journeyman trainers when every trainer teaches it, so Journeyman
--- falls back to the Apprentice list. Returns the list and whether it is that fallback.
+-- trainers for a rank's recipes. Guides list no Journeyman trainers when every trainer teaches it, and in
+-- Cooking and First Aid a rank comes from a book or a quest (entries with a `kind`) while the usual trainers
+-- still teach its recipes, so both fall back to the Apprentice list. Returns the list and whether it is that
+-- fallback.
 local function trainersFor(guide, bracket)
-    local list = guide.trainers and guide.trainers[bracket]
-    if not list and bracket == "Journeyman" and guide.trainers and guide.trainers.Apprentice then
-        return guide.trainers.Apprentice, true
+    local all = guide.trainers or {}
+    local list = all[bracket]
+    if list then
+        local trainers = {}
+        for _, entry in ipairs(list) do
+            if not entry.kind then tinsert(trainers, entry) end
+        end
+        if #trainers > 0 then return trainers, false end
+    elseif bracket ~= "Journeyman" then
+        return {}, false
     end
-    return list or {}, false
+    if all.Apprentice then return all.Apprentice, true end
+    return {}, false
+end
+
+-- where to get a rank: the NPC selling its book or giving its quest when the guide names one, else its
+-- trainers. Returns the list, whether it is the Apprentice fallback, and the kind ("book", "quest" or nil).
+local function rankSourcesFor(guide, bracket)
+    local list = guide.trainers and guide.trainers[bracket]
+    if list and list[1] and list[1].kind then return list, false, list[1].kind end
+    return trainersFor(guide, bracket)
 end
 
 -- entries { text, faction, npcs = { npc, ... } } for this faction, each with its nearest NPC (an entry can
@@ -138,7 +156,8 @@ local function byDistance(list)
                     best, bestDistance = npc, distance
                 end
             end
-            tinsert(result, { text = entry.text, npc = best, distance = bestDistance, order = #result + 1 })
+            tinsert(result, { text = entry.text, kind = entry.kind, npc = best, distance = bestDistance,
+                order = #result + 1 })
         end
     end
     table.sort(result, function(a, b)
@@ -150,8 +169,8 @@ local function byDistance(list)
 end
 
 -- shared with the compendium's recipe tooltips
-ns.PanelUtil = { forFaction = forFaction, areaName = areaName, trainersFor = trainersFor, byDistance = byDistance,
-    icon = icon }
+ns.PanelUtil = { forFaction = forFaction, areaName = areaName, trainersFor = trainersFor,
+    rankSourcesFor = rankSourcesFor, byDistance = byDistance, icon = icon }
 
 -- lists opened with "+N more" this session, by key
 local expandedLists = {}
@@ -201,12 +220,18 @@ local function addCap(skillLine)
     end
     add(L.CAP_LEARN:format(bracket, Guide.GetName(skillLine), maxRank), "note", 0, 3)
 
-    local trainers, fallback = trainersFor(guide, bracket)
-    -- the guide's note matters when it names a book or a special trainer; the Journeyman fallback
+    local npcs, fallback, kind = rankSourcesFor(guide, bracket)
+    -- the guide's note matters when it names a book, a quest or a special trainer; the Journeyman fallback
     -- notes only say "visit your trainer", which the list below already shows
     local note = guide.rankNotes and guide.rankNotes[bracket]
     if note and not fallback then add(note, "note", 8, 4) end
-    addNpcList("cap", trainers, L.NEAREST_TRAINER, L.OTHER_TRAINERS, 8)
+    if kind == "book" then
+        addNpcList("cap", npcs, L.NEAREST_BOOK, L.OTHER_BOOK, 8)
+    elseif kind == "quest" then
+        addNpcList("cap", npcs, L.NEAREST_QUEST, L.OTHER_QUEST, 8)
+    else
+        addNpcList("cap", npcs, L.NEAREST_TRAINER, L.OTHER_TRAINERS, 8)
+    end
 end
 
 local function shorten(text, max)

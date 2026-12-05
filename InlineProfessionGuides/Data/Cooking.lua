@@ -2,7 +2,7 @@
 local _, ns = ...
 ns.Guides = ns.Guides or {}
 ns.Guides[185] = {
-    built = "2026-11-25",
+    built = "2026-12-05",
     steps = {
         { -- 1-50
             from = 1, to = 50, bracket = "Apprentice",
@@ -112,13 +112,17 @@ ns.Guides[185] = {
             { text = "Teldrassil: Zarrin in Dolanaar", faction = "Alliance", npcs = { { name = "Zarrin", map = 1438, x = 57.1, y = 61.2 } } },
         },
         Expert = {
-            { text = "Wulan - Desolace", faction = "Horde", npcs = { { name = "Wulan", map = 1443, x = 26.1, y = 69.7 } } },
-            { text = "Shandrina - Ashenvale", faction = "Alliance", npcs = { { name = "Shandrina", map = 1440, x = 49.5, y = 67.1 } } },
+            { text = "Wulan - Desolace", faction = "Horde", kind = "book", npcs = { { name = "Wulan", map = 1443, x = 26.1, y = 69.7 } } },
+            { text = "Shandrina - Ashenvale", faction = "Alliance", kind = "book", npcs = { { name = "Shandrina", map = 1440, x = 49.5, y = 67.1 } } },
+        },
+        Artisan = {
+            { text = "Dirge Quikcleave - Tanaris", kind = "quest", npcs = { { name = "Dirge Quikcleave", map = 1446, x = 52.6, y = 28.1 } } },
         },
     },
     rankNotes = {
         Journeyman = "Visit your trainer again and learn Journeyman Cooking, it requires Cooking 50.",
         Expert = "To learn Expert Cooking you need to reach Cooking 125, then buy the Expert Cookbook from Wulan (Horde) in Desolace at Shadowprey Village or from Shandrina (Alliance) in Ashenvale at Mystral Lake.",
+        Artisan = "Artisan Cooking is the reward of the Clamlette Surprise quest from Dirge Quikcleave in Gadgetzan. The quest requires level 35 and Cooking 225.",
     },
 }
 
